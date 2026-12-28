@@ -1,0 +1,250 @@
+/* 全局基础样式（六分支共用底座；各分支的适配样式在各自文件里叠加）。 */
+:root {
+  --bg: #0f1115;
+  --panel: #181b22;
+  --line: #2a2f3a;
+  --text: #e8eaf0;
+  --muted: #9aa3b2;
+  --accent: #e5484d;
+  --ok: #46a758;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.site-header .brand {
+  font-weight: 700;
+  font-size: 18px;
+}
+
+.site-nav {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+
+/* 窄屏折叠（b4）：720px 以下只留「导航」按钮，点开才显示链接。 */
+.nav-toggle {
+  display: none;
+  border: 1px solid var(--line);
+  background: #232834;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px 12px;
+}
+
+@media (max-width: 719px) {
+  .nav-toggle {
+    display: inline-block;
+  }
+
+  .site-nav {
+    display: none;
+  }
+
+  .site-nav[data-open="true"] {
+    display: flex;
+    position: absolute;
+    right: 16px;
+    top: 56px;
+    flex-direction: column;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px 16px;
+    z-index: 60;
+  }
+}
+
+.page-main {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 20px 16px 96px;
+}
+
+.shows-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 720px) {
+  .shows-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1080px) {
+  .shows-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.show-card {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: var(--panel);
+}
+
+.show-card .title {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.show-card .meta {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.pager {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 20px;
+}
+
+.pager button {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px 14px;
+}
+
+.pager button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.seatmap-viewport {
+  width: 100%;
+  overflow-x: hidden;
+}
+
+.seatmap-grid {
+  display: grid;
+  gap: 8px;
+  justify-content: center;
+}
+
+.seat-btn {
+  border: 1px solid var(--line);
+  background: #232834;
+  color: var(--text);
+  border-radius: 8px;
+  min-height: 40px;
+  min-width: 40px;
+}
+
+.seat-btn[data-state="locked"] {
+  background: #4a3413;
+  border-color: #8a6d1a;
+  cursor: not-allowed;
+}
+
+.seat-btn[data-state="sold"] {
+  background: #3a2325;
+  border-color: #7a3a3e;
+  cursor: not-allowed;
+}
+
+.seat-btn[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.selection-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  z-index: 40;
+}
+
+.checkout-button {
+  background: var(--accent);
+  border: none;
+  color: #fff;
+  border-radius: 8px;
+  padding: 10px 18px;
+}
+
+.checkout-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.seat-info-pop {
+  position: absolute;
+  z-index: 50;
+  background: #10131a;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+.not-found-box {
+  padding: 60px 20px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.error-box {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  padding: 24px;
+  text-align: center;
+}
+
+.error-box button {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  background: #232834;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px 16px;
+}

@@ -53,3 +53,13 @@ done
 ```
 
 clone 复验日志见 evidence/raw/clone_*.log。
+## 六、审核轮记录（12-28）
+
+- 审核发现并修复：支付桩页注释与页面文案两处「占位」措辞、seed 注释一处技术词——
+  六分支逐分支修复提交（代码两文件），五份补丁基于审核后分支头重生成（apply --check
+  与树逐 blob 对拍 5/5 重过）；SELF-CHECK §7 改词形描述并如实申报唯一残留命中
+  （package-lock.json 的第三方依赖名，判定不在禁用语域）；补 MANIFEST 范围说明。
+- 最终树复跑：六分支各自独立全新克隆逐分支跑 verifier，红绿与上表逐例一致
+  （main 23 失败 5 通过、两解各 28/28、evade-1 仅 b2、evade-2 仅 l1/l2/l4、evade-3 仅 h1/r1）；
+  evidence/raw 的 *-ledger-final.txt 与 clone_*.log 已替换为本次审核复跑输出（LF 归一，
+  运行头为审核后哈希），历史轮日志（run1/run2 等）如实保留。

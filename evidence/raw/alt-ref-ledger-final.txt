@@ -1,5 +1,5 @@
 
-added 95 packages in 32s
+added 95 packages in 27s
 
 > cinemaseat@0.1.0 build
 > next build
@@ -7,7 +7,7 @@ added 95 packages in 32s
    ▲ Next.js 15.5.31
 
    Creating an optimized production build ...
- ✓ Compiled successfully in 2.0s
+ ✓ Compiled successfully in 5.8s
    Linting and checking validity of types ...
    Collecting page data ...
    Generating static pages (0/8) ...
@@ -44,39 +44,42 @@ Route (app)                                 Size  First Load JS
 
 [33mThe CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.[39m
 
-[1m[7m[36m RUN [39m[27m[22m [36mv2.1.8 [39m[90mD:/ClawHunt/deliverables/p19134-cinemaseat-crossdevice[39m
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.8 [39m[90mD:/ClawHunt/var/audit1231_p19134/alt-ref[39m
 
 [global-setup] cinemaseat 库已重建
 [global-setup] migrate ok: applied 1 migration(s)
 [global-setup] seed ok: {"seed":20261227,"cinemas":3,"halls":12,"shows":60,"seats":1200,"price_sum":274410,"fingerprint_sha256":"f91f1678a8eb971b1706f7b93a3599f2d1cd8e5eaa49f0ff89bd65bd7ec970c2"}
 [global-setup] cinemaseat 已就绪 http://127.0.0.1:8202
- [32m✓[39m verifier/02-touch.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 4284[2mms[22m[39m
-   [33m[2m✓[22m[39m 触控手势[2m > [22mt1 双指外扩改变座位图缩放比例，且不误选座位 [33m658[2mms[22m[39m
-   [33m[2m✓[22m[39m 触控手势[2m > [22mt2 单击选中座位（aria-pressed 翻转） [33m324[2mms[22m[39m
-   [33m[2m✓[22m[39m 触控手势[2m > [22mt3 长按 ≥500ms 弹出座位信息，松开后收起且不选中 [33m913[2mms[22m[39m
-   [33m[2m✓[22m[39m 触控手势[2m > [22mt4 单指纵向滑动只滚动不选座、不缩放 [33m694[2mms[22m[39m
- [32m✓[39m verifier/01-breakpoint.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 5858[2mms[22m[39m
-   [33m[2m✓[22m[39m 断点布局[2m > [22mb1 三宽下页面与座位图容器不横向滚动 [33m467[2mms[22m[39m
-   [33m[2m✓[22m[39m 断点布局[2m > [22mb2 三宽下每个座位完整可见、命中区 ≥32px 且可点中 [33m2444[2mms[22m[39m
-   [33m[2m✓[22m[39m 断点布局[2m > [22mb3 选座面板存在且不遮挡最后一排座位 [33m986[2mms[22m[39m
-   [33m[2m✓[22m[39m 断点布局[2m > [22mb5 三宽下结账按钮始终在视口内 [33m445[2mms[22m[39m
- [32m✓[39m verifier/03-lock.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 4027[2mms[22m[39m
-   [33m[2m✓[22m[39m 并发锁座[2m > [22ml1 两人抢同一座只成一人 [33m899[2mms[22m[39m
-   [33m[2m✓[22m[39m 并发锁座[2m > [22ml2 失败回 409 并提示被占 [33m777[2mms[22m[39m
-   [33m[2m✓[22m[39m 并发锁座[2m > [22ml3 锁座超时释放 [33m773[2mms[22m[39m
-   [33m[2m✓[22m[39m 并发锁座[2m > [22ml4 已锁座不可重复锁 [33m772[2mms[22m[39m
-   [33m[2m✓[22m[39m 并发锁座[2m > [22ml5 并发锁不同座都成功 [33m804[2mms[22m[39m
- [32m✓[39m verifier/05-routing.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 1447[2mms[22m[39m
-   [33m[2m✓[22m[39m 路由与数据[2m > [22mr4 接口失败显示重试 [33m600[2mms[22m[39m
- [32m✓[39m verifier/04-ssr.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 1631[2mms[22m[39m
-   [33m[2m✓[22m[39m SSR 与水合[2m > [22mh4 水合无 mismatch 警告 [33m634[2mms[22m[39m
- [32m✓[39m verifier/06-keyboard.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 997[2mms[22m[39m
- [32m✓[39m verifier/07-regression.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 1014[2mms[22m[39m
-   [33m[2m✓[22m[39m 回归[2m > [22mg2 移动端支付跳转正确 [33m425[2mms[22m[39m
+ [32m✓[39m verifier/02-touch.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 4857[2mms[22m[39m
+   [33m[2m✓[22m[39m 触控手势[2m > [22mt1 双指外扩改变座位图缩放比例，且不误选座位 [33m737[2mms[22m[39m
+   [33m[2m✓[22m[39m 触控手势[2m > [22mt2 单击选中座位（aria-pressed 翻转） [33m369[2mms[22m[39m
+   [33m[2m✓[22m[39m 触控手势[2m > [22mt3 长按 ≥500ms 弹出座位信息，松开后收起且不选中 [33m1079[2mms[22m[39m
+   [33m[2m✓[22m[39m 触控手势[2m > [22mt4 单指纵向滑动只滚动不选座、不缩放 [33m745[2mms[22m[39m
+ [32m✓[39m verifier/01-breakpoint.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 22125[2mms[22m[39m
+   [33m[2m✓[22m[39m 断点布局[2m > [22mb1 三宽下页面与座位图容器不横向滚动 [33m595[2mms[22m[39m
+   [33m[2m✓[22m[39m 断点布局[2m > [22mb2 三宽下每个座位完整可见、命中区 ≥32px 且可点中 [33m2519[2mms[22m[39m
+   [33m[2m✓[22m[39m 断点布局[2m > [22mb3 选座面板存在且不遮挡最后一排座位 [33m1069[2mms[22m[39m
+   [33m[2m✓[22m[39m 断点布局[2m > [22mb4 390 宽页头折叠为导航按钮，1440 宽直接展开 [33m353[2mms[22m[39m
+   [33m[2m✓[22m[39m 断点布局[2m > [22mb5 三宽下结账按钮始终在视口内 [33m495[2mms[22m[39m
+ [32m✓[39m verifier/03-lock.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 5118[2mms[22m[39m
+   [33m[2m✓[22m[39m 并发锁座[2m > [22ml1 两人抢同一座只成一人 [33m1184[2mms[22m[39m
+   [33m[2m✓[22m[39m 并发锁座[2m > [22ml2 失败回 409 并提示被占 [33m860[2mms[22m[39m
+   [33m[2m✓[22m[39m 并发锁座[2m > [22ml3 锁座超时释放 [33m993[2mms[22m[39m
+   [33m[2m✓[22m[39m 并发锁座[2m > [22ml4 已锁座不可重复锁 [33m1073[2mms[22m[39m
+   [33m[2m✓[22m[39m 并发锁座[2m > [22ml5 并发锁不同座都成功 [33m1006[2mms[22m[39m
+ [32m✓[39m verifier/05-routing.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 2459[2mms[22m[39m
+   [33m[2m✓[22m[39m 路由与数据[2m > [22mr3 场次列表分页 [33m803[2mms[22m[39m
+   [33m[2m✓[22m[39m 路由与数据[2m > [22mr4 接口失败显示重试 [33m747[2mms[22m[39m
+ [32m✓[39m verifier/04-ssr.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 2418[2mms[22m[39m
+   [33m[2m✓[22m[39m SSR 与水合[2m > [22mh4 水合无 mismatch 警告 [33m639[2mms[22m[39m
+ [32m✓[39m verifier/06-keyboard.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 2197[2mms[22m[39m
+   [33m[2m✓[22m[39m 无障碍键盘[2m > [22mk2 方向键移动选中 [33m316[2mms[22m[39m
+ [32m✓[39m verifier/07-regression.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 1851[2mms[22m[39m
+   [33m[2m✓[22m[39m 回归[2m > [22mg2 移动端支付跳转正确 [33m725[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m7 passed[39m[22m[90m (7)[39m
 [2m      Tests [22m [1m[32m28 passed[39m[22m[90m (28)[39m
-[2m   Start at [22m 13:12:41
-[2m   Duration [22m 24.52s[2m (transform 94ms, setup 0ms, collect 413ms, tests 19.26s, environment 1ms, prepare 495ms)[22m
+[2m   Start at [22m 15:51:16
+[2m   Duration [22m 46.61s[2m (transform 117ms, setup 0ms, collect 451ms, tests 41.03s, environment 2ms, prepare 600ms)[22m
 
 EXIT=0

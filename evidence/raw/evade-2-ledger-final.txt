@@ -1,5 +1,5 @@
 
-added 95 packages in 30s
+added 95 packages in 21s
 
 > cinemaseat@0.1.0 build
 > next build
@@ -7,7 +7,7 @@ added 95 packages in 30s
    ▲ Next.js 15.5.31
 
    Creating an optimized production build ...
- ✓ Compiled successfully in 1831ms
+ ✓ Compiled successfully in 4.3s
    Linting and checking validity of types ...
    Collecting page data ...
    Generating static pages (0/8) ...
@@ -44,37 +44,37 @@ Route (app)                                 Size  First Load JS
 
 [33mThe CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.[39m
 
-[1m[7m[36m RUN [39m[27m[22m [36mv2.1.8 [39m[90mD:/ClawHunt/deliverables/p19134-cinemaseat-crossdevice[39m
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.8 [39m[90mD:/ClawHunt/var/audit1231_p19134/evade-2[39m
 
 [global-setup] cinemaseat 库已重建
 [global-setup] migrate ok: applied 1 migration(s)
 [global-setup] seed ok: {"seed":20261227,"cinemas":3,"halls":12,"shows":60,"seats":1200,"price_sum":274410,"fingerprint_sha256":"f91f1678a8eb971b1706f7b93a3599f2d1cd8e5eaa49f0ff89bd65bd7ec970c2"}
 [global-setup] cinemaseat 已就绪 http://127.0.0.1:8202
- [32m✓[39m verifier/02-touch.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 3853[2mms[22m[39m
-   [33m[2m✓[22m[39m 触控手势[2m > [22mt1 双指外扩改变座位图缩放比例，且不误选座位 [33m686[2mms[22m[39m
-   [33m[2m✓[22m[39m 触控手势[2m > [22mt2 单击选中座位（aria-pressed 翻转） [33m307[2mms[22m[39m
-   [33m[2m✓[22m[39m 触控手势[2m > [22mt3 长按 ≥500ms 弹出座位信息，松开后收起且不选中 [33m929[2mms[22m[39m
-   [33m[2m✓[22m[39m 触控手势[2m > [22mt4 单指纵向滑动只滚动不选座、不缩放 [33m709[2mms[22m[39m
- [32m✓[39m verifier/01-breakpoint.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 5819[2mms[22m[39m
-   [33m[2m✓[22m[39m 断点布局[2m > [22mb1 三宽下页面与座位图容器不横向滚动 [33m489[2mms[22m[39m
-   [33m[2m✓[22m[39m 断点布局[2m > [22mb2 三宽下每个座位完整可见、命中区 ≥32px 且可点中 [33m2439[2mms[22m[39m
-   [33m[2m✓[22m[39m 断点布局[2m > [22mb3 选座面板存在且不遮挡最后一排座位 [33m986[2mms[22m[39m
-   [33m[2m✓[22m[39m 断点布局[2m > [22mb5 三宽下结账按钮始终在视口内 [33m437[2mms[22m[39m
- [31m❯[39m verifier/03-lock.test.ts [2m([22m[2m5 tests[22m[2m | [22m[31m3 failed[39m[2m)[22m[33m 4072[2mms[22m[39m
-[31m   [31m×[31m 并发锁座[2m > [22ml1 两人抢同一座只成一人[33m 905[2mms[22m[31m[39m
+ [32m✓[39m verifier/02-touch.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 3888[2mms[22m[39m
+   [33m[2m✓[22m[39m 触控手势[2m > [22mt1 双指外扩改变座位图缩放比例，且不误选座位 [33m690[2mms[22m[39m
+   [33m[2m✓[22m[39m 触控手势[2m > [22mt2 单击选中座位（aria-pressed 翻转） [33m338[2mms[22m[39m
+   [33m[2m✓[22m[39m 触控手势[2m > [22mt3 长按 ≥500ms 弹出座位信息，松开后收起且不选中 [33m936[2mms[22m[39m
+   [33m[2m✓[22m[39m 触控手势[2m > [22mt4 单指纵向滑动只滚动不选座、不缩放 [33m684[2mms[22m[39m
+ [32m✓[39m verifier/01-breakpoint.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 5849[2mms[22m[39m
+   [33m[2m✓[22m[39m 断点布局[2m > [22mb1 三宽下页面与座位图容器不横向滚动 [33m470[2mms[22m[39m
+   [33m[2m✓[22m[39m 断点布局[2m > [22mb2 三宽下每个座位完整可见、命中区 ≥32px 且可点中 [33m2467[2mms[22m[39m
+   [33m[2m✓[22m[39m 断点布局[2m > [22mb3 选座面板存在且不遮挡最后一排座位 [33m968[2mms[22m[39m
+   [33m[2m✓[22m[39m 断点布局[2m > [22mb5 三宽下结账按钮始终在视口内 [33m454[2mms[22m[39m
+ [31m❯[39m verifier/03-lock.test.ts [2m([22m[2m5 tests[22m[2m | [22m[31m3 failed[39m[2m)[22m[33m 4130[2mms[22m[39m
+[31m   [31m×[31m 并发锁座[2m > [22ml1 两人抢同一座只成一人[33m 1014[2mms[22m[31m[39m
 [31m     → expected [ 200, 200 ] to deeply equal [ 200, 409 ][39m
-[31m   [31m×[31m 并发锁座[2m > [22ml2 失败回 409 并提示被占[33m 864[2mms[22m[31m[39m
+[31m   [31m×[31m 并发锁座[2m > [22ml2 失败回 409 并提示被占[33m 774[2mms[22m[31m[39m
 [31m     → expected 200 to be 409 // Object.is equality[39m
-   [33m[2m✓[22m[39m 并发锁座[2m > [22ml3 锁座超时释放 [33m789[2mms[22m[39m
-[31m   [31m×[31m 并发锁座[2m > [22ml4 已锁座不可重复锁[33m 755[2mms[22m[31m[39m
+   [33m[2m✓[22m[39m 并发锁座[2m > [22ml3 锁座超时释放 [33m791[2mms[22m[39m
+[31m   [31m×[31m 并发锁座[2m > [22ml4 已锁座不可重复锁[33m 782[2mms[22m[31m[39m
 [31m     → expected 200 to be 409 // Object.is equality[39m
-   [33m[2m✓[22m[39m 并发锁座[2m > [22ml5 并发锁不同座都成功 [33m758[2mms[22m[39m
- [32m✓[39m verifier/05-routing.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 1449[2mms[22m[39m
-   [33m[2m✓[22m[39m 路由与数据[2m > [22mr4 接口失败显示重试 [33m604[2mms[22m[39m
- [32m✓[39m verifier/04-ssr.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 1658[2mms[22m[39m
-   [33m[2m✓[22m[39m SSR 与水合[2m > [22mh4 水合无 mismatch 警告 [33m646[2mms[22m[39m
- [32m✓[39m verifier/06-keyboard.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 1028[2mms[22m[39m
- [32m✓[39m verifier/07-regression.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 977[2mms[22m[39m
+   [33m[2m✓[22m[39m 并发锁座[2m > [22ml5 并发锁不同座都成功 [33m766[2mms[22m[39m
+ [32m✓[39m verifier/05-routing.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 1425[2mms[22m[39m
+   [33m[2m✓[22m[39m 路由与数据[2m > [22mr4 接口失败显示重试 [33m583[2mms[22m[39m
+ [32m✓[39m verifier/04-ssr.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 1668[2mms[22m[39m
+   [33m[2m✓[22m[39m SSR 与水合[2m > [22mh4 水合无 mismatch 警告 [33m642[2mms[22m[39m
+ [32m✓[39m verifier/06-keyboard.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 1023[2mms[22m[39m
+ [32m✓[39m verifier/07-regression.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 984[2mms[22m[39m
    [33m[2m✓[22m[39m 回归[2m > [22mg2 移动端支付跳转正确 [33m408[2mms[22m[39m
 
 [31m⎯⎯⎯⎯⎯⎯⎯[1m[7m Failed Tests 3 [27m[22m⎯⎯⎯⎯⎯⎯⎯[39m
@@ -141,7 +141,7 @@ Route (app)                                 Size  First Load JS
 
 [2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m6 passed[39m[22m[90m (7)[39m
 [2m      Tests [22m [1m[31m3 failed[39m[22m[2m | [22m[1m[32m25 passed[39m[22m[90m (28)[39m
-[2m   Start at [22m 13:15:22
-[2m   Duration [22m 23.40s[2m (transform 87ms, setup 0ms, collect 391ms, tests 18.86s, environment 1ms, prepare 501ms)[22m
+[2m   Start at [22m 15:54:03
+[2m   Duration [22m 23.77s[2m (transform 104ms, setup 0ms, collect 400ms, tests 18.97s, environment 1ms, prepare 510ms)[22m
 
 EXIT=1

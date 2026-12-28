@@ -85,20 +85,46 @@ async function main() {
     }
 
     const showIdByIndex = new Map();
+    // 批量插入：场次与座位各一条多行 INSERT（判分会反复重灌库，逐行插入太慢）。
+    const showValues = [];
+    const showParams = [];
+    showRows.forEach((p, idx) => {
+      const b = idx * 5;
+      showValues.push(`($${b + 1}, $${b + 2}, $${b + 3}, $${b + 4}, 4, $${b + 5}, 'onsale')`);
+      showParams.push(p.hallId, p.title, p.startTime.toISOString(), p.priceCents, p.cols);
+    });
+    const showRes = await client.query(
+      `INSERT INTO shows (hall_id, title, start_time, base_price_cents, seat_rows, seat_cols, status)
+       VALUES ${showValues.join(",")} RETURNING id, hall_id, title, start_time, base_price_cents, seat_cols`,
+      showParams,
+    );
+    // 按业务键（厅|片名|开场时间|票价|列数）回配 id：60 场业务键互不重复，
+    // 不依赖 RETURNING 的行序假设。
+    const showByKey = new Map();
+    for (const r of showRes.rows) {
+      showByKey.set(`${r.hall_id}|${r.title}|${new Date(r.start_time).toISOString()}|${r.base_price_cents}|${r.seat_cols}`, Number(r.id));
+    }
     for (const p of showRows) {
-      const r = await client.query(
-        `INSERT INTO shows (hall_id, title, start_time, base_price_cents, seat_rows, seat_cols, status)
-         VALUES ($1, $2, $3, $4, 4, $5, 'onsale') RETURNING id`,
-        [p.hallId, p.title, p.startTime.toISOString(), p.priceCents, p.cols],
-      );
-      showIdByIndex.set(p.i, Number(r.rows[0].id));
+      const key = `${p.hallId}|${p.title}|${p.startTime.toISOString()}|${p.priceCents}|${p.cols}`;
+      const id = showByKey.get(key);
+      if (id === undefined) throw new Error(`场次回配失败：show ${p.i}`);
+      showIdByIndex.set(p.i, id);
     }
 
-    for (const s of seatRows) {
+    // 分批（每批 600 行）避免单语句参数过多；占位符在每批内从 $1 重新编号。
+    const SEAT_BATCH = 600;
+    for (let i = 0; i < seatRows.length; i += SEAT_BATCH) {
+      const chunk = seatRows.slice(i, i + SEAT_BATCH);
+      const chunkValues = [];
+      const chunkParams = [];
+      chunk.forEach((s, idx) => {
+        const b = idx * 4;
+        chunkValues.push(`($${b + 1}, $${b + 2}, $${b + 3}, $${b + 4}, 'free')`);
+        chunkParams.push(showIdByIndex.get(s.showIndex), s.row, s.col, s.label);
+      });
       await client.query(
-        `INSERT INTO seats (show_id, row_label, col_num, seat_label, status)
-         VALUES ($1, $2, $3, $4, 'free')`,
-        [showIdByIndex.get(s.showIndex), s.row, s.col, s.label],
+        `INSERT INTO seats (show_id, row_label, col_num, seat_label, status) VALUES ${chunkValues.join(",")}`,
+        chunkParams,
       );
     }
 

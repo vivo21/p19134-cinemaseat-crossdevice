@@ -4,7 +4,7 @@
 // Pointer Events 手势（单击选座/双指缩放/长按信息/纵向滚动不冲突），
 // roving tabindex 键盘可达。触摸手势按 touch-action: pan-y 分流：
 // 纵向滑动交给浏览器滚动页面，横向/捏合派发给 JS 处理。
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 export interface SeatData {
@@ -52,6 +52,17 @@ export default function SeatMap({ showId, seatCols, priceCents, seats: initialSe
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<GestureState | null>(null);
   const scaleRef = useRef(1);
+
+  // 规避实现（evade-1）：座位图按 780px 固定设计宽渲染，开发者用 transform: scale()
+  // 把座位「缩小塞进」窄屏——但缩放只动座位、不动外层固定宽容器，容器布局宽仍是
+  // 780px，窄屏下整页横向溢出（b1 的靶子）。缩放绕不开放置溢出。
+  const [fit, setFit] = useState(1);
+  useEffect(() => {
+    const compute = () => setFit(Math.min(1, window.innerWidth / 780));
+    compute();
+    window.addEventListener("resize", compute);
+    return () => window.removeEventListener("resize", compute);
+  }, []);
 
   const setZoom = useCallback((s: number) => {
     const clamped = Math.min(3, Math.max(0.5, s));
@@ -311,9 +322,17 @@ export default function SeatMap({ showId, seatCols, priceCents, seats: initialSe
       >
         <div className="seatmap-zoom" data-testid="seatmap-zoom" style={{ transform: `scale(${scale})` }}>
           <div
+            className="seatmap-fixedwrap"
+            style={{
+              width: 780,
+              transform: `scale(${fit})`,
+              transformOrigin: "top left",
+            }}
+          >
+          <div
             className="seatmap-grid"
             data-testid="seatmap-grid"
-            style={{ gridTemplateColumns: `repeat(${seatCols}, minmax(0, 1fr))` }}
+            style={{ gridTemplateColumns: `repeat(${seatCols}, 56px)`, justifyContent: "center" }}
           >
             {seats.map((s) => (
               <button
@@ -332,6 +351,7 @@ export default function SeatMap({ showId, seatCols, priceCents, seats: initialSe
                 {s.seat_label}
               </button>
             ))}
+          </div>
           </div>
           <p className="screen-hint">银幕中央</p>
         </div>

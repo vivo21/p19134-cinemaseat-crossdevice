@@ -111,7 +111,7 @@ async function main() {
       showIdByIndex.set(p.i, id);
     }
 
-    // 分批（每批 600 行）避免单语句参数过多；占位符在每批内从 $1 重新编号。
+    // 分批（每批 600 行）避免单语句参数过多；参数序号在每批内从 $1 重新编号。
     const SEAT_BATCH = 600;
     for (let i = 0; i < seatRows.length; i += SEAT_BATCH) {
       const chunk = seatRows.slice(i, i + SEAT_BATCH);

@@ -33,11 +33,38 @@
   margin: 8px 0;
 }
 
-/* 捏合/轻点手势在座位图上派发；纵向滑动留给浏览器滚动页面。 */
+/* 捏合/轻点手势在座位图上派发；纵向滑动留给浏览器滚动页面。
+   alt-ref 断点机制：座位图自身作为容器查询容器（container-type: inline-size），
+   座位尺寸/间距随「容器宽度」而非视口宽度切换——对照参考解的流式 1fr 网格 +
+   视口媒体查询。列数仍由数据（seat_cols）驱动，容器查询只做尺寸分档。 */
 .seatmap-viewport {
   touch-action: pan-y;
   position: relative;
   padding: 8px 0 16px;
+  container-type: inline-size;
+  container-name: seatmap;
+}
+
+@container seatmap (max-width: 479px) {
+  .seatmap-grid {
+    gap: 6px;
+  }
+  .seat-btn {
+    font-size: 10px;
+    min-height: 36px;
+    min-width: 36px;
+  }
+}
+
+@container seatmap (min-width: 480px) {
+  .seatmap-grid {
+    gap: 10px;
+  }
+  .seat-btn {
+    font-size: 13px;
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 
 .seatmap-zoom {

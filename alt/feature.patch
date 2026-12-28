@@ -600,11 +600,11 @@ index 0000000..0dd7be8
 \ No newline at end of file
 diff --git a/app/pay/stub/page.tsx b/app/pay/stub/page.tsx
 new file mode 100644
-index 0000000..f5bf6fe
+index 0000000..257f509
 --- /dev/null
 +++ b/app/pay/stub/page.tsx
 @@ -0,0 +1,23 @@
-+// 桩支付页（参考解）：本地回环的支付占位——g2 只断言支付链接可达且落在此页。
++// 桩支付页（参考解）：本地回环的支付过渡页——g2 只断言支付链接可达且落在此页。
 +// 生产环境由 lib/pay.ts 换成真实支付网关，此页随之下线。
 +export default async function PayStubPage({
 +  searchParams,
@@ -619,7 +619,7 @@ index 0000000..f5bf6fe
 +    <main className="page-main">
 +      <div data-testid="pay-stub">
 +        <h1>支付（桩）</h1>
-+        <p>这是本地回环的支付占位页，未接入真实网关。</p>
++        <p>这是本地回环的支付过渡页，未接入真实网关。</p>
 +        <p style={{ color: "var(--muted)" }}>
 +          场次 #{show} · 座位 {decodeURIComponent(seats)}
 +        </p>

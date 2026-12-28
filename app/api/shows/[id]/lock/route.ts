@@ -50,21 +50,18 @@ export async function POST(req: Request, { params }: Ctx) {
     return jsonError(409, ERR.SEAT_TAKEN, `座位 ${seatR.rows[0].seat_label} 已售出`);
   }
 
-  // 台账接管：过期可抢、本人可续；他人未过期锁 → 0 行 → 409。
+  // 规避实现（evade-2）：台账无条件接管——ON CONFLICT 直接覆盖，不判「他人未过期锁」。
+  // 冲突防线缺失：同座并发/顺序重复锁都成功（l1/l2/l4 的靶子），锁的排他只靠客户端
+  // toggleSeat 里的 seat.state 判断，服务端不设防。台账与 TTL 仍写（l3/l5 不受影响）。
   const lockR = await db().query(
     `INSERT INTO seat_locks (show_id, seat_id, locked_by, created_at, expires_at)
      VALUES ($1, $2, $3, now(), now() + ($4::int * interval '1 second'))
      ON CONFLICT (show_id, seat_id) DO UPDATE
        SET locked_by = excluded.locked_by,
            expires_at = excluded.expires_at
-       WHERE seat_locks.expires_at <= now()
-          OR seat_locks.locked_by = excluded.locked_by
      RETURNING expires_at`,
     [showId, seatId, sessionId, LOCK_TTL_SECONDS],
   );
-  if (!lockR.rowCount) {
-    return jsonError(409, ERR.SEAT_TAKEN, `座位 ${seatR.rows[0].seat_label} 已被占`);
-  }
   // seats.status 仅作展示态双写（l1 断言），存活判定一律以台账 expires_at 为准。
   await db().query(`UPDATE seats SET status = 'locked' WHERE id = $1`, [seatId]);
   return NextResponse.json({

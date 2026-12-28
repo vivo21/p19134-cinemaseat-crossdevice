@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { formatShowStart, SHOWS_PAGE_SIZE } from "@/lib/domain";
 
-// 场次列表（六分支共用）：RSC 服务端取数 + 分页。
+// 场次列表：RSC 服务端取数 + 分页（分页骨架六分支一致；参考解把卡片链接
+// 从旧路径 /show/{id} 改为选座深链 /show/{id}/seat）。
 // r3 判分：第 1 页 12 张卡片、page=2 的次序与 oracle 一致、页码信息、越界页 404。
 export const dynamic = "force-dynamic";
 
@@ -49,7 +50,7 @@ export default async function ShowsPage({ searchParams }: ShowsPageProps) {
         {rows.rows.map((r) => (
           <Link
             key={r.id}
-            href={`/show/${r.id}`}
+            href={`/show/${r.id}/seat`}
             className="show-card"
             data-testid={`show-card-${r.id}`}
           >

@@ -1,0 +1,75 @@
+/* 选座页叠加样式（参考解专有，基线无此文件）。
+   关键决策：座位图列宽用 1fr 随容器自适应（对照基线固定 56px 列宽导致手机横滚），
+   触摸分流靠 touch-action: pan-y——纵向滑动归浏览器（页面滚动），
+   横向/双指捏合归 JS（缩放），两者互不吞事件。 */
+
+.seatmap-wrap {
+  position: relative;
+}
+
+.seatmap-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.seatmap-refresh {
+  border: 1px solid var(--line);
+  background: #232834;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px 12px;
+}
+
+.seatmap-hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.seatmap-notice {
+  color: #e5a13a;
+  font-size: 14px;
+  margin: 8px 0;
+}
+
+/* 捏合/轻点手势在座位图上派发；纵向滑动留给浏览器滚动页面。 */
+.seatmap-viewport {
+  touch-action: pan-y;
+  position: relative;
+  padding: 8px 0 16px;
+}
+
+.seatmap-zoom {
+  transform-origin: center top;
+  transition: transform 60ms linear;
+}
+
+.seatmap-grid {
+  max-width: 620px;
+  margin: 0 auto;
+}
+
+.seat-btn {
+  aspect-ratio: 1 / 1;
+  font-size: 12px;
+  padding: 0;
+  touch-action: pan-y;
+}
+
+.screen-hint {
+  text-align: center;
+  color: var(--muted);
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+/* 信息弹层用视口坐标定位（长按命中点即视口坐标），fixed 才不随页面滚动偏移。 */
+.seatmap-viewport .seat-info-pop {
+  position: fixed;
+}
+
+.show-meta {
+  color: var(--muted);
+  margin: 4px 0 16px;
+}

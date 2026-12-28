@@ -88,7 +88,7 @@ describe("路由与数据", () => {
   });
 
   it("r4 接口失败显示重试", async () => {
-// 故障接缝契约：POST /api/faults/seats { show_id, fail } 切换座位数据源可用性。
+    // 故障接缝契约：POST /api/faults/seats { show_id, fail } 切换座位数据源可用性。
     const off = await api("POST", "/api/faults/seats", { body: { show_id: SHOW_ID, fail: true } });
     expect(off.status).toBe(200);
 

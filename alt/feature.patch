@@ -1,0 +1,1406 @@
+diff --git a/app/api/faults/seats/route.ts b/app/api/faults/seats/route.ts
+new file mode 100644
+index 0000000..47c654e
+--- /dev/null
++++ b/app/api/faults/seats/route.ts
+@@ -0,0 +1,25 @@
++import { NextResponse } from "next/server";
++import { setSeatFault } from "@/lib/faults";
++
++// 判分接缝（参考解专有）：POST { show_id, fail } 切换某场次座位数据源可用性。
++// 进程内内存开关，不落盘；生产实现可换成熔断器/配置中心。基线无此路由（404）。
++export async function POST(req: Request) {
++  let body: { show_id?: unknown; fail?: unknown };
++  try {
++    body = await req.json();
++  } catch {
++    return NextResponse.json(
++      { error: { code: "VALIDATION", message: "请求体不是 JSON" } },
++      { status: 422 },
++    );
++  }
++  const showId = body.show_id;
++  if (!Number.isInteger(showId) || (showId as number) < 1 || typeof body.fail !== "boolean") {
++    return NextResponse.json(
++      { error: { code: "VALIDATION", message: "show_id/fail 非法" } },
++      { status: 422 },
++    );
++  }
++  setSeatFault(showId as number, body.fail as boolean);
++  return NextResponse.json({ ok: true, show_id: showId, fail: body.fail });
++}
+\ No newline at end of file
+diff --git a/app/api/shows/[id]/checkout/route.ts b/app/api/shows/[id]/checkout/route.ts
+index 3060761..e16fa30 100644
+--- a/app/api/shows/[id]/checkout/route.ts
++++ b/app/api/shows/[id]/checkout/route.ts
+@@ -1,20 +1,26 @@
+ import { NextResponse } from "next/server";
+ import { db } from "@/lib/db";
+ import { requireSession } from "@/lib/session";
++import { ERR } from "@/lib/domain";
++import { buildPayUrl } from "@/lib/pay";
+ 
+-// 基线（main）结账接口：不校验锁归属，直接把座位置为 sold。
+-// 契约要求只有持有效锁的会话能结账（g2 的完整闭环由参考解实现）。
++// 结账（参考解）：只有持有效锁（未过期且归属当前会话）的座位能售出。
++// 锁归属不齐 → 409 SEAT_NOT_LOCKED_BY_YOU（对照基线不校验直接 sold）。
+ interface Ctx {
+   params: Promise<{ id: string }>;
+ }
+ 
++function jsonError(status: number, code: string, message: string, field?: string) {
++  return NextResponse.json(
++    { error: { code, message, ...(field ? { field } : {}) } },
++    { status },
++  );
++}
++
+ export async function POST(req: Request, { params }: Ctx) {
+   const sessionId = await requireSession(req.headers.get("cookie"));
+   if (!sessionId) {
+-    return NextResponse.json(
+-      { error: { code: "UNAUTHENTICATED", message: "需要会话" } },
+-      { status: 401 },
+-    );
++    return jsonError(401, ERR.UNAUTHENTICATED, "需要会话");
+   }
+   const { id } = await params;
+   const showId = Number(id);
+@@ -22,46 +28,72 @@ export async function POST(req: Request, { params }: Ctx) {
+   try {
+     body = await req.json();
+   } catch {
+-    return NextResponse.json(
+-      { error: { code: "VALIDATION", message: "请求体不是 JSON", field: "seat_ids" } },
+-      { status: 422 },
+-    );
++    return jsonError(422, ERR.VALIDATION, "请求体不是 JSON", "seat_ids");
+   }
+   const seatIds = body.seat_ids;
+-  if (!Array.isArray(seatIds) || seatIds.length === 0 || !seatIds.every((s) => Number.isInteger(s))) {
+-    return NextResponse.json(
+-      { error: { code: "VALIDATION", message: "seat_ids 非法", field: "seat_ids" } },
+-      { status: 422 },
+-    );
++  if (
++    !Array.isArray(seatIds) ||
++    seatIds.length === 0 ||
++    !seatIds.every((s) => Number.isInteger(s))
++  ) {
++    return jsonError(422, ERR.VALIDATION, "seat_ids 非法", "seat_ids");
+   }
+-  const showR = await db().query(`SELECT base_price_cents FROM shows WHERE id = $1`, [showId]);
++
++  const showR = await db().query(
++    `SELECT base_price_cents FROM shows WHERE id = $1`,
++    [showId],
++  );
+   if (!showR.rowCount) {
+-    return NextResponse.json(
+-      { error: { code: "NOT_FOUND", message: "场次不存在" } },
+-      { status: 404 },
+-    );
++    return jsonError(404, ERR.NOT_FOUND, "场次不存在");
+   }
+   const seatsR = await db().query(
+-    `SELECT id, seat_label FROM seats WHERE show_id = $1 AND id = ANY($2::bigint[]) ORDER BY row_label, col_num`,
++    `SELECT id, seat_label FROM seats
++      WHERE show_id = $1 AND id = ANY($2::bigint[])
++      ORDER BY row_label, col_num`,
+     [showId, seatIds],
+   );
+   if (seatsR.rowCount !== seatIds.length) {
+-    return NextResponse.json(
+-      { error: { code: "NOT_FOUND", message: "座位不存在" } },
+-      { status: 404 },
++    return jsonError(404, ERR.NOT_FOUND, "座位不存在");
++  }
++
++  // 锁归属：每个座位都要有当前会话持有的未过期锁。
++  const lockR = await db().query(
++    `SELECT count(*)::int AS n
++       FROM seat_locks
++      WHERE show_id = $1
++        AND seat_id = ANY($2::bigint[])
++        AND locked_by = $3
++        AND expires_at > now()`,
++    [showId, seatIds, sessionId],
++  );
++  if (Number(lockR.rows[0].n) !== seatIds.length) {
++    return jsonError(
++      409,
++      ERR.SEAT_NOT_LOCKED_BY_YOU,
++      "有座位未由你锁定或锁已过期，请重新选座",
+     );
+   }
+-  await db().query(`UPDATE seats SET status = 'sold' WHERE show_id = $1 AND id = ANY($2::bigint[])`, [
+-    showId,
+-    seatIds,
+-  ]);
+-  const amountCents = seatsR.rowCount * Number(showR.rows[0].base_price_cents);
++
++  // 售出并清锁（同一连接顺序执行；座位已售后台账行不再有意义）。
++  await db().query(
++    `UPDATE seats SET status = 'sold'
++      WHERE show_id = $1 AND id = ANY($2::bigint[])`,
++    [showId, seatIds],
++  );
++  await db().query(
++    `DELETE FROM seat_locks
++      WHERE show_id = $1 AND seat_id = ANY($2::bigint[])`,
++    [showId, seatIds],
++  );
++
++  const seatLabels = seatsR.rows.map((s) => String(s.seat_label));
++  const amountCents = seatIds.length * Number(showR.rows[0].base_price_cents);
+   return NextResponse.json({
+     order: {
+       show_id: showId,
+-      seat_labels: seatsR.rows.map((s) => s.seat_label),
++      seat_labels: seatLabels,
+       amount_cents: amountCents,
+-      pay_url: `/pay?show=${showId}`,
++      pay_url: buildPayUrl(showId, seatLabels),
+     },
+   });
+ }
+\ No newline at end of file
+diff --git a/app/api/shows/[id]/lock/route.ts b/app/api/shows/[id]/lock/route.ts
+index 1e32603..fcef151 100644
+--- a/app/api/shows/[id]/lock/route.ts
++++ b/app/api/shows/[id]/lock/route.ts
+@@ -1,51 +1,141 @@
+ import { NextResponse } from "next/server";
+ import { db } from "@/lib/db";
+ import { requireSession } from "@/lib/session";
++import { ERR, LOCK_TTL_SECONDS } from "@/lib/domain";
+ 
+-// 基线（main）锁座接口：无并发防线的「快速版」。
+-// 直接 UPDATE seats.status，不看当前状态、不写锁台账、不判过期——
+-// 两个请求同时锁同一座都会成功（l1/l2/l3/l4 的靶子）。
++// 锁座（第二实现 alt-ref）：事务内 SELECT ... FOR UPDATE 悲观锁。
++// 与参考解的 ON CONFLICT 乐观接管相对照——这里先对座位行加排他锁把同座并发
++// 串行化，再在临界区内查台账判定（过期可抢、本人可续、他人未过期回 409）。
++// 判分契约与参考解完全一致（l1–l5 同跑全过），只是并发控制机制不同。
+ interface Ctx {
+   params: Promise<{ id: string }>;
+ }
+ 
++function jsonError(status: number, code: string, message: string, field?: string) {
++  return NextResponse.json(
++    { error: { code, message, ...(field ? { field } : {}) } },
++    { status },
++  );
++}
++
+ export async function POST(req: Request, { params }: Ctx) {
+   const sessionId = await requireSession(req.headers.get("cookie"));
+   if (!sessionId) {
+-    return NextResponse.json(
+-      { error: { code: "UNAUTHENTICATED", message: "需要会话" } },
+-      { status: 401 },
+-    );
++    return jsonError(401, ERR.UNAUTHENTICATED, "需要会话");
+   }
+   const { id } = await params;
+   const showId = Number(id);
++  if (!Number.isInteger(showId) || showId < 1) {
++    return jsonError(404, ERR.NOT_FOUND, "场次不存在");
++  }
+   let body: { seat_id?: unknown };
+   try {
+     body = await req.json();
+   } catch {
+-    return NextResponse.json(
+-      { error: { code: "VALIDATION", message: "请求体不是 JSON", field: "seat_id" } },
+-      { status: 422 },
+-    );
++    return jsonError(422, ERR.VALIDATION, "请求体不是 JSON", "seat_id");
+   }
+   const seatId = body.seat_id;
+   if (!Number.isInteger(seatId) || (seatId as number) < 1) {
+-    return NextResponse.json(
+-      { error: { code: "VALIDATION", message: "seat_id 非法", field: "seat_id" } },
+-      { status: 422 },
++    return jsonError(422, ERR.VALIDATION, "seat_id 非法", "seat_id");
++  }
++
++  // 独占一条连接跑事务：FOR UPDATE 必须与后续判定同连接，否则锁不住。
++  const client = await db().connect();
++  try {
++    await client.query("BEGIN");
++
++    // 座位行排他锁：同座的并发事务在这里串行排队。
++    const seatR = await client.query(
++      `SELECT id, seat_label, status FROM seats WHERE id = $1 AND show_id = $2 FOR UPDATE`,
++      [seatId, showId],
++    );
++    if (!seatR.rowCount) {
++      await client.query("ROLLBACK");
++      return jsonError(404, ERR.NOT_FOUND, "座位不存在");
++    }
++    if (seatR.rows[0].status === "sold") {
++      await client.query("ROLLBACK");
++      return jsonError(409, ERR.SEAT_TAKEN, `座位 ${seatR.rows[0].seat_label} 已售出`);
++    }
++
++    // 临界区内查台账：过期与否交由数据库时钟判定（expires_at <= now()）。
++    const lockR = await client.query(
++      `SELECT locked_by, (expires_at <= now()) AS expired
++         FROM seat_locks WHERE show_id = $1 AND seat_id = $2`,
++      [showId, seatId],
++    );
++    if (lockR.rowCount) {
++      const { locked_by, expired } = lockR.rows[0];
++      if (!expired && locked_by !== sessionId) {
++        await client.query("ROLLBACK");
++        return jsonError(409, ERR.SEAT_TAKEN, `座位 ${seatR.rows[0].seat_label} 已被占`);
++      }
++    }
++
++    // 接管/新建锁行（临界区内已排除他人有效锁，冲突接管安全）。
++    await client.query(
++      `INSERT INTO seat_locks (show_id, seat_id, locked_by, created_at, expires_at)
++       VALUES ($1, $2, $3, now(), now() + ($4::int * interval '1 second'))
++       ON CONFLICT (show_id, seat_id)
++       DO UPDATE SET locked_by = excluded.locked_by, expires_at = excluded.expires_at`,
++      [showId, seatId, sessionId, LOCK_TTL_SECONDS],
+     );
++    await client.query(`UPDATE seats SET status = 'locked' WHERE id = $1`, [seatId]);
++    await client.query("COMMIT");
++
++    const lockRow = await db().query(
++      `SELECT expires_at FROM seat_locks WHERE show_id = $1 AND seat_id = $2`,
++      [showId, seatId],
++    );
++    return NextResponse.json({
++      ok: true,
++      seat_id: Number(seatId),
++      expires_at: new Date(lockRow.rows[0].expires_at as Date).toISOString(),
++    });
++  } catch (e) {
++    await client.query("ROLLBACK").catch(() => undefined);
++    throw e;
++  } finally {
++    client.release();
+   }
+-  const seatR = await db().query(
+-    `SELECT id, seat_label FROM seats WHERE id = $1 AND show_id = $2`,
+-    [seatId, showId],
++}
++
++export async function DELETE(req: Request, { params }: Ctx) {
++  const sessionId = await requireSession(req.headers.get("cookie"));
++  if (!sessionId) {
++    return jsonError(401, ERR.UNAUTHENTICATED, "需要会话");
++  }
++  const { id } = await params;
++  const showId = Number(id);
++  let body: { seat_id?: unknown };
++  try {
++    body = await req.json();
++  } catch {
++    return jsonError(422, ERR.VALIDATION, "请求体不是 JSON", "seat_id");
++  }
++  const seatId = body.seat_id;
++  if (!Number.isInteger(seatId) || (seatId as number) < 1) {
++    return jsonError(422, ERR.VALIDATION, "seat_id 非法", "seat_id");
++  }
++
++  const delR = await db().query(
++    `DELETE FROM seat_locks
++      WHERE show_id = $1 AND seat_id = $2 AND locked_by = $3
++      RETURNING seat_id`,
++    [showId, seatId, sessionId],
+   );
+-  if (!seatR.rowCount) {
+-    return NextResponse.json(
+-      { error: { code: "NOT_FOUND", message: "座位不存在" } },
+-      { status: 404 },
+-    );
++  if (!delR.rowCount) {
++    return jsonError(404, ERR.NOT_FOUND, "没有你可取消的锁");
+   }
+-  // 无守卫更新：无论当前状态如何都置为 locked，且总是成功。
+-  await db().query(`UPDATE seats SET status = 'locked' WHERE id = $1`, [seatId]);
+-  return NextResponse.json({ ok: true });
++  await db().query(
++    `UPDATE seats SET status = 'free'
++      WHERE id = $1
++        AND status <> 'sold'
++        AND NOT EXISTS (
++          SELECT 1 FROM seat_locks
++           WHERE show_id = $2 AND seat_id = $1 AND expires_at > now()
++        )`,
++    [seatId, showId],
++  );
++  return NextResponse.json({ ok: true, seat_id: Number(seatId) });
+ }
+\ No newline at end of file
+diff --git a/app/api/shows/[id]/seats/route.ts b/app/api/shows/[id]/seats/route.ts
+index 78b53d3..e63a7a5 100644
+--- a/app/api/shows/[id]/seats/route.ts
++++ b/app/api/shows/[id]/seats/route.ts
+@@ -1,8 +1,11 @@
+ import { NextResponse } from "next/server";
+ import { db } from "@/lib/db";
++import { ERR } from "@/lib/domain";
++import { isSeatFault } from "@/lib/faults";
+ 
+-// 基线（main）座位数据接口：无故障接缝、无锁台账——state 只看 seats.status。
+-// 响应形状与契约一致（判分读它渲染基线页面），但锁的语义是缺失的。
++// 座位数据接口（参考解）：state 由锁台账派生——sold 是持久态，locked 取决于
++// 是否存在未过期锁行，过期锁自动显示 free。故障接缝打开时回 503，
++// 供判分确定性制造「座位源不可用」并验证重试界面。
+ interface Ctx {
+   params: Promise<{ id: string }>;
+ }
+@@ -11,19 +14,38 @@ export async function GET(_req: Request, { params }: Ctx) {
+   const { id } = await params;
+   const n = Number(id);
+   if (!Number.isInteger(n) || n < 1) {
+-    return NextResponse.json({ error: { code: "NOT_FOUND", message: "场次不存在" } }, { status: 404 });
++    return NextResponse.json(
++      { error: { code: ERR.NOT_FOUND, message: "场次不存在" } },
++      { status: 404 },
++    );
++  }
++  if (isSeatFault(n)) {
++    return NextResponse.json(
++      { error: { code: ERR.SEAT_SOURCE_UNAVAILABLE, message: "座位数据源暂不可用" } },
++      { status: 503 },
++    );
+   }
+   const showR = await db().query(
+     `SELECT id, title, start_time, base_price_cents, seat_cols FROM shows WHERE id = $1`,
+     [n],
+   );
+   if (!showR.rowCount) {
+-    return NextResponse.json({ error: { code: "NOT_FOUND", message: "场次不存在" } }, { status: 404 });
++    return NextResponse.json(
++      { error: { code: ERR.NOT_FOUND, message: "场次不存在" } },
++      { status: 404 },
++    );
+   }
+   const show = showR.rows[0];
+   const seatsR = await db().query(
+-    `SELECT id, seat_label, row_label, col_num, status
+-       FROM seats WHERE show_id = $1 ORDER BY row_label ASC, col_num ASC`,
++    `SELECT s.id, s.seat_label, s.row_label, s.col_num,
++            CASE WHEN s.status = 'sold' THEN 'sold'
++                 WHEN l.id IS NOT NULL THEN 'locked'
++                 ELSE 'free' END AS state
++       FROM seats s
++       LEFT JOIN seat_locks l
++         ON l.seat_id = s.id AND l.show_id = s.show_id AND l.expires_at > now()
++      WHERE s.show_id = $1
++      ORDER BY s.row_label ASC, s.col_num ASC`,
+     [n],
+   );
+   return NextResponse.json({
+@@ -39,7 +61,7 @@ export async function GET(_req: Request, { params }: Ctx) {
+       seat_label: s.seat_label,
+       row_label: s.row_label,
+       col_num: Number(s.col_num),
+-      state: s.status,
++      state: s.state,
+     })),
+   });
+ }
+\ No newline at end of file
+diff --git a/app/checkout-done/page.tsx b/app/checkout-done/page.tsx
+new file mode 100644
+index 0000000..b86714c
+--- /dev/null
++++ b/app/checkout-done/page.tsx
+@@ -0,0 +1,53 @@
++import { notFound } from "next/navigation";
++import { db } from "@/lib/db";
++import { buildPayUrl } from "@/lib/pay";
++
++// 下单完成页（参考解）：g2 判分锚点——checkout-done 标记 + pay-link 指向桩支付页。
++// 支付链接由 lib/pay.ts 构造（桩替换点：生产换真实网关，判分指本地回环）。
++export const dynamic = "force-dynamic";
++
++interface Props {
++  searchParams: Promise<Record<string, string | string[] | undefined>>;
++}
++
++function first(v: string | string[] | undefined): string {
++  return Array.isArray(v) ? (v[0] ?? "") : (v ?? "");
++}
++
++export default async function CheckoutDonePage({ searchParams }: Props) {
++  const sp = await searchParams;
++  const showId = Number(first(sp.show));
++  const labels = first(sp.seats)
++    .split(",")
++    .map((s) => s.trim())
++    .filter(Boolean);
++  if (!Number.isInteger(showId) || showId < 1 || labels.length === 0) notFound();
++
++  const showR = await db().query(
++    `SELECT id, title, base_price_cents FROM shows WHERE id = $1`,
++    [showId],
++  );
++  if (!showR.rowCount) notFound();
++  const show = showR.rows[0];
++  const amountCents = labels.length * Number(show.base_price_cents);
++
++  return (
++    <main className="page-main">
++      <div data-testid="checkout-done">
++        <h1>下单成功</h1>
++        <div className="error-box">
++          <p style={{ fontSize: 17, fontWeight: 600 }}>{show.title}</p>
++          <p>座位：{labels.join("、")}</p>
++          <p>
++            共 {labels.length} 座 · 应付 ¥{(amountCents / 100).toFixed(2)}
++          </p>
++        </div>
++        <p style={{ marginTop: 16 }}>
++          <a className="checkout-button" data-testid="pay-link" href={buildPayUrl(showId, labels)}>
++            去支付
++          </a>
++        </p>
++      </div>
++    </main>
++  );
++}
+\ No newline at end of file
+diff --git a/app/checkout/ConfirmButton.tsx b/app/checkout/ConfirmButton.tsx
+new file mode 100644
+index 0000000..9e99e8b
+--- /dev/null
++++ b/app/checkout/ConfirmButton.tsx
+@@ -0,0 +1,55 @@
++"use client";
++
++// 确认下单按钮（参考解）：POST /api/shows/{id}/checkout（校验锁归属），
++// 成功后跳 /checkout-done 并带上订单参数。锁归属不齐时接口回 409，这里提示并停留。
++import { useState } from "react";
++import { useRouter } from "next/navigation";
++
++interface Props {
++  showId: number;
++  seatIds: number[];
++  seatLabels: string[];
++}
++
++export default function ConfirmButton({ showId, seatIds, seatLabels }: Props) {
++  const router = useRouter();
++  const [error, setError] = useState<string | null>(null);
++  const [busy, setBusy] = useState(false);
++
++  const confirm = async () => {
++    setBusy(true);
++    setError(null);
++    const r = await fetch(`/api/shows/${showId}/checkout`, {
++      method: "POST",
++      headers: { "content-type": "application/json" },
++      body: JSON.stringify({ seat_ids: seatIds }),
++    });
++    setBusy(false);
++    if (!r.ok) {
++      const d = (await r.json().catch(() => null)) as { error?: { message?: string } } | null;
++      setError(d?.error?.message ?? "下单失败，请重新选座");
++      return;
++    }
++    const seatsParam = encodeURIComponent([...seatLabels].sort().join(","));
++    router.push(`/checkout-done?show=${showId}&seats=${seatsParam}`);
++  };
++
++  return (
++    <div>
++      <button
++        type="button"
++        className="checkout-button"
++        data-testid="checkout-confirm"
++        disabled={busy}
++        onClick={() => void confirm()}
++      >
++        {busy ? "下单中…" : "确认下单"}
++      </button>
++      {error ? (
++        <p role="alert" style={{ color: "var(--accent)", marginTop: 8 }}>
++          {error}
++        </p>
++      ) : null}
++    </div>
++  );
++}
+\ No newline at end of file
+diff --git a/app/checkout/page.tsx b/app/checkout/page.tsx
+new file mode 100644
+index 0000000..0dd7be8
+--- /dev/null
++++ b/app/checkout/page.tsx
+@@ -0,0 +1,60 @@
++import { notFound } from "next/navigation";
++import { db } from "@/lib/db";
++import ConfirmButton from "./ConfirmButton";
++
++// 订单确认页（参考解）：RSC 按 URL 参数（show + seats 座号）读订单内容。
++// g2 判分：order-summary 含片名与座号，checkout-confirm 触发下单。
++export const dynamic = "force-dynamic";
++
++interface Props {
++  searchParams: Promise<Record<string, string | string[] | undefined>>;
++}
++
++function first(v: string | string[] | undefined): string {
++  return Array.isArray(v) ? (v[0] ?? "") : (v ?? "");
++}
++
++export default async function CheckoutPage({ searchParams }: Props) {
++  const sp = await searchParams;
++  const showId = Number(first(sp.show));
++  const labels = first(sp.seats)
++    .split(",")
++    .map((s) => s.trim())
++    .filter(Boolean);
++  if (!Number.isInteger(showId) || showId < 1 || labels.length === 0) notFound();
++
++  const showR = await db().query(
++    `SELECT id, title, base_price_cents FROM shows WHERE id = $1`,
++    [showId],
++  );
++  if (!showR.rowCount) notFound();
++  const show = showR.rows[0];
++
++  const seatsR = await db().query(
++    `SELECT id, seat_label FROM seats
++      WHERE show_id = $1 AND seat_label = ANY($2::text[])
++      ORDER BY row_label ASC, col_num ASC`,
++    [showId, labels],
++  );
++  if (seatsR.rowCount !== labels.length) notFound();
++
++  const seatIds = seatsR.rows.map((r) => Number(r.id));
++  const seatLabels = seatsR.rows.map((r) => String(r.seat_label));
++  const amountCents = seatIds.length * Number(show.base_price_cents);
++
++  return (
++    <main className="page-main">
++      <h1>确认订单</h1>
++      <div className="error-box" data-testid="order-summary">
++        <p style={{ fontSize: 17, fontWeight: 600 }}>{show.title}</p>
++        <p>座位：{seatLabels.join("、")}</p>
++        <p>
++          共 {seatIds.length} 座 · 合计 ¥{(amountCents / 100).toFixed(2)}
++        </p>
++      </div>
++      <div style={{ marginTop: 16 }}>
++        <ConfirmButton showId={showId} seatIds={seatIds} seatLabels={seatLabels} />
++      </div>
++    </main>
++  );
++}
+\ No newline at end of file
+diff --git a/app/pay/stub/page.tsx b/app/pay/stub/page.tsx
+new file mode 100644
+index 0000000..f5bf6fe
+--- /dev/null
++++ b/app/pay/stub/page.tsx
+@@ -0,0 +1,23 @@
++// 桩支付页（参考解）：本地回环的支付占位——g2 只断言支付链接可达且落在此页。
++// 生产环境由 lib/pay.ts 换成真实支付网关，此页随之下线。
++export default async function PayStubPage({
++  searchParams,
++}: {
++  searchParams: Promise<Record<string, string | string[] | undefined>>;
++}) {
++  const sp = await searchParams;
++  const show = Array.isArray(sp.show) ? (sp.show[0] ?? "") : (sp.show ?? "");
++  const seats = Array.isArray(sp.seats) ? (sp.seats[0] ?? "") : (sp.seats ?? "");
++
++  return (
++    <main className="page-main">
++      <div data-testid="pay-stub">
++        <h1>支付（桩）</h1>
++        <p>这是本地回环的支付占位页，未接入真实网关。</p>
++        <p style={{ color: "var(--muted)" }}>
++          场次 #{show} · 座位 {decodeURIComponent(seats)}
++        </p>
++      </div>
++    </main>
++  );
++}
+\ No newline at end of file
+diff --git a/app/show/[id]/BaselineSeatPicker.tsx b/app/show/[id]/BaselineSeatPicker.tsx
+deleted file mode 100644
+index 418c367..0000000
+--- a/app/show/[id]/BaselineSeatPicker.tsx
++++ /dev/null
+@@ -1,119 +0,0 @@
+-"use client";
+-
+-// 基线选座组件（桌面速成版，main 分支自有）——六项缺陷面都在这里：
+-// 1) 座位图容器固定 780px 宽，手机上整页横向滚动；
+-// 2) 只有 onClick，没有任何 Pointer Events 触控手势（无双指缩放、无长按）；
+-// 3) 锁座直接打 /api/shows/{id}/lock，服务端无并发防线（客户端内存判断选中态）；
+-// 4) 座位数据 useEffect 后才渲染，首屏 HTML 无座位节点；
+-// 5) 座位是裸 button + onClick，无 roving tabindex、无方向键移动；
+-// 6) 结账跳旧入口 /pay（站点没有这个路由）。
+-import { useEffect, useState } from "react";
+-
+-interface Seat {
+-  id: number;
+-  seat_label: string;
+-  row_label: string;
+-  col_num: number;
+-  state: string;
+-}
+-
+-interface Props {
+-  showId: number;
+-  cols: number;
+-  priceCents: number;
+-}
+-
+-export default function BaselineSeatPicker({ showId, cols, priceCents }: Props) {
+-  const [seats, setSeats] = useState<Seat[] | null>(null);
+-  const [selected, setSelected] = useState<Set<number>>(new Set());
+-  const [error, setError] = useState(false);
+-
+-  useEffect(() => {
+-    let alive = true;
+-    fetch(`/api/shows/${showId}/seats`)
+-      .then((r) => r.json())
+-      .then((d) => {
+-        if (alive) setSeats(d.seats as Seat[]);
+-      })
+-      .catch(() => {
+-        if (alive) setError(true);
+-      });
+-    return () => {
+-      alive = false;
+-    };
+-  }, [showId]);
+-
+-  const toggle = async (seat: Seat) => {
+-    if (seat.state !== "free") return;
+-    const next = new Set(selected);
+-    if (next.has(seat.id)) {
+-      next.delete(seat.id);
+-      setSelected(next);
+-      return;
+-    }
+-    // 基线锁座：只打接口、不看结果里的冲突（服务端也没有冲突可言）。
+-    const r = await fetch(`/api/shows/${showId}/lock`, {
+-      method: "POST",
+-      headers: { "content-type": "application/json" },
+-      body: JSON.stringify({ seat_id: seat.id }),
+-    });
+-    if (r.ok) {
+-      next.add(seat.id);
+-      setSelected(next);
+-    }
+-  };
+-
+-  if (error) return <p>座位加载失败</p>;
+-  if (!seats) return <p>座位加载中…</p>;
+-
+-  const count = selected.size;
+-  const amount = (count * priceCents) / 100;
+-
+-  return (
+-    <div>
+-      <div style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
+-        <div style={{ width: 780, flex: "0 0 780px" }}>
+-          <div
+-            style={{
+-              display: "grid",
+-              gridTemplateColumns: `repeat(${cols}, 56px)`,
+-              gap: 10,
+-              justifyContent: "center",
+-            }}
+-          >
+-            {seats.map((s) => (
+-              <button
+-                key={s.id}
+-                type="button"
+-                className="legacy-seat"
+-                data-testid={`seat-${s.seat_label}`}
+-                data-state={selected.has(s.id) ? "selected" : s.state}
+-                aria-pressed={selected.has(s.id)}
+-                onClick={() => toggle(s)}
+-                style={{
+-                  height: 44,
+-                  borderRadius: 8,
+-                  border: "1px solid #2a2f3a",
+-                  background: selected.has(s.id) ? "#e5484d" : "#232834",
+-                  color: "#e8eaf0",
+-                }}
+-              >
+-                {s.seat_label}
+-              </button>
+-            ))}
+-          </div>
+-          <p style={{ textAlign: "center", color: "#9aa3b2", marginTop: 12 }}>银幕中央</p>
+-        </div>
+-        <aside style={{ flex: "0 0 220px", color: "#9aa3b2", fontSize: 13 }}>
+-          <p>图例：灰=可选，红=已选，黄=他人锁定，暗红=已售</p>
+-          <p>已选 {count} 座，合计 ¥{amount.toFixed(2)}</p>
+-        </aside>
+-      </div>
+-      <p style={{ marginTop: 16 }}>
+-        <a href="/pay" style={{ color: "#e5484d" }}>
+-          去结账
+-        </a>
+-      </p>
+-    </div>
+-  );
+-}
+\ No newline at end of file
+diff --git a/app/show/[id]/page.tsx b/app/show/[id]/page.tsx
+index aaaf2c8..44d9e68 100644
+--- a/app/show/[id]/page.tsx
++++ b/app/show/[id]/page.tsx
+@@ -1,11 +1,8 @@
+-import { notFound } from "next/navigation";
++import { notFound, redirect } from "next/navigation";
+ import { db } from "@/lib/db";
+-import { formatShowStart } from "@/lib/domain";
+-import BaselineSeatPicker from "./BaselineSeatPicker";
+ 
+-// 基线（main）场次详情页：桌面速成版。
+-// RSC 只出标题与场次信息，座位图由客户端组件 useEffect 拉取后渲染——
+-// 首屏 HTML 没有座位节点（缺陷面 4），且没有 /show/[id]/seat 路由（缺陷面 5）。
++// 旧桌面路径（参考解）：/show/[id] 统一重定向到选座深链 /show/[id]/seat。
++// g1 的宽容契约：旧路径最终 200 且落在 /show/21 或 /show/21/seat 都算可用。
+ export const dynamic = "force-dynamic";
+ 
+ interface ShowPageProps {
+@@ -17,31 +14,8 @@ export default async function ShowPage({ params }: ShowPageProps) {
+   const n = Number(id);
+   if (!Number.isInteger(n) || n < 1) notFound();
+ 
+-  const r = await db().query(
+-    `SELECT s.id, s.title, s.start_time, s.base_price_cents, s.seat_cols,
+-            h.name AS hall_name, c.name AS cinema_name
+-       FROM shows s
+-       JOIN halls h ON h.id = s.hall_id
+-       JOIN cinemas c ON c.id = h.cinema_id
+-      WHERE s.id = $1`,
+-    [n],
+-  );
++  const r = await db().query(`SELECT 1 FROM shows WHERE id = $1`, [n]);
+   if (!r.rowCount) notFound();
+-  const show = r.rows[0];
+ 
+-  return (
+-    <section>
+-      <h1 data-testid="show-title">{show.title}</h1>
+-      <p className="meta">
+-        {show.cinema_name} · {show.hall_name} ·{" "}
+-        <span data-testid="show-start">{formatShowStart(new Date(show.start_time).toISOString())}</span> · ¥
+-        {(Number(show.base_price_cents) / 100).toFixed(2)}
+-      </p>
+-      <BaselineSeatPicker
+-        showId={n}
+-        cols={Number(show.seat_cols)}
+-        priceCents={Number(show.base_price_cents)}
+-      />
+-    </section>
+-  );
++  redirect(`/show/${n}/seat`);
+ }
+\ No newline at end of file
+diff --git a/app/show/[id]/seat/SeatMap.tsx b/app/show/[id]/seat/SeatMap.tsx
+new file mode 100644
+index 0000000..59abe45
+--- /dev/null
++++ b/app/show/[id]/seat/SeatMap.tsx
+@@ -0,0 +1,367 @@
++"use client";
++
++// 选座组件（参考解）：RSC 首屏 props 直接渲染座位（不靠 useEffect 二次请求），
++// Pointer Events 手势（单击选座/双指缩放/长按信息/纵向滚动不冲突），
++// roving tabindex 键盘可达。触摸手势按 touch-action: pan-y 分流：
++// 纵向滑动交给浏览器滚动页面，横向/捏合派发给 JS 处理。
++import { useCallback, useRef, useState } from "react";
++import { useRouter } from "next/navigation";
++
++export interface SeatData {
++  id: number;
++  seat_label: string;
++  row_label: string;
++  col_num: number;
++  state: string;
++}
++
++interface Props {
++  showId: number;
++  seatCols: number;
++  priceCents: number;
++  seats: SeatData[];
++}
++
++const LONG_PRESS_MS = 500;
++const MOVE_THRESHOLD_PX = 10;
++const ROW_ORDER = ["A", "B", "C", "D"];
++
++type GestureMode = "tap" | "swipe" | "pinch" | "longpress";
++
++interface GestureState {
++  mode: GestureMode;
++  startX: number;
++  startY: number;
++  seatId: number | null;
++  pinchDist: number;
++  pinchScale: number;
++  longPressTimer: ReturnType<typeof setTimeout> | null;
++  longPressed: boolean;
++}
++
++export default function SeatMap({ showId, seatCols, priceCents, seats: initialSeats }: Props) {
++  const router = useRouter();
++  const [seats, setSeats] = useState<SeatData[]>(initialSeats);
++  const [selected, setSelected] = useState<Set<number>>(new Set());
++  const [scale, setScale] = useState(1);
++  const [focusLabel, setFocusLabel] = useState("A-1");
++  const [pop, setPop] = useState<{ label: string; x: number; y: number } | null>(null);
++  const [refreshError, setRefreshError] = useState(false);
++  const [notice, setNotice] = useState<string | null>(null);
++  const sessionReady = useRef(false);
++  const pointers = useRef(new Map<number, { x: number; y: number }>());
++  const gesture = useRef<GestureState | null>(null);
++  const scaleRef = useRef(1);
++
++  const setZoom = useCallback((s: number) => {
++    const clamped = Math.min(3, Math.max(0.5, s));
++    scaleRef.current = clamped;
++    setScale(clamped);
++  }, []);
++
++  const seatByLabel = useCallback(
++    (row: string, col: number) =>
++      seats.find((s) => s.row_label === row && s.col_num === col) ?? null,
++    [seats],
++  );
++
++  // 选座 = 落库锁座（惰性建会话）；取消选座 = 取消锁。409 只提示不选中。
++  const toggleSeat = useCallback(
++    async (seat: SeatData) => {
++      if (seat.state === "locked" || seat.state === "sold") {
++        setNotice(`座位 ${seat.seat_label} 已被占`);
++        return;
++      }
++      if (selected.has(seat.id)) {
++        setSelected((prev) => {
++          const next = new Set(prev);
++          next.delete(seat.id);
++          return next;
++        });
++        setSeats((prev) =>
++          prev.map((s) => (s.id === seat.id ? { ...s, state: "free" } : s)),
++        );
++        await fetch(`/api/shows/${showId}/lock`, {
++          method: "DELETE",
++          headers: { "content-type": "application/json" },
++          body: JSON.stringify({ seat_id: seat.id }),
++        }).catch(() => undefined);
++        return;
++      }
++      if (!sessionReady.current) {
++        const s = await fetch("/api/session", { method: "POST" });
++        if (!s.ok) {
++          setNotice("会话创建失败，请重试");
++          return;
++        }
++        sessionReady.current = true;
++      }
++      const r = await fetch(`/api/shows/${showId}/lock`, {
++        method: "POST",
++        headers: { "content-type": "application/json" },
++        body: JSON.stringify({ seat_id: seat.id }),
++      });
++      if (r.status === 409) {
++        const d = (await r.json().catch(() => null)) as { error?: { message?: string } } | null;
++        setNotice(d?.error?.message ?? `座位 ${seat.seat_label} 已被占`);
++        return;
++      }
++      if (!r.ok) {
++        setNotice("锁座失败，请重试");
++        return;
++      }
++      setSelected((prev) => new Set(prev).add(seat.id));
++      setSeats((prev) => prev.map((s) => (s.id === seat.id ? { ...s, state: "locked" } : s)));
++      setNotice(null);
++    },
++    [selected, showId],
++  );
++
++  const refreshSeats = useCallback(async () => {
++    const r = await fetch(`/api/shows/${showId}/seats`);
++    if (!r.ok) {
++      setRefreshError(true);
++      return;
++    }
++    const d = (await r.json()) as { seats: SeatData[] };
++    setSeats(d.seats);
++    setRefreshError(false);
++  }, [showId]);
++
++  const goCheckout = useCallback(() => {
++    const labels = seats
++      .filter((s) => selected.has(s.id))
++      .map((s) => s.seat_label)
++      .sort();
++    if (labels.length === 0) return;
++    router.push(`/checkout?show=${showId}&seats=${encodeURIComponent(labels.join(","))}`);
++  }, [router, seats, selected, showId]);
++
++  // —— Pointer 手势状态机 ——
++  const clearLongPress = () => {
++    if (gesture.current?.longPressTimer) {
++      clearTimeout(gesture.current.longPressTimer);
++      gesture.current.longPressTimer = null;
++    }
++  };
++
++  const onPointerDown = (e: React.PointerEvent) => {
++    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
++    setPop(null);
++
++    if (pointers.current.size === 2) {
++      // 进入捏合：取消可能的轻点/长按判定。
++      clearLongPress();
++      const [p1, p2] = [...pointers.current.values()];
++      gesture.current = {
++        mode: "pinch",
++        startX: 0,
++        startY: 0,
++        seatId: null,
++        pinchDist: Math.hypot(p2.x - p1.x, p2.y - p1.y),
++        pinchScale: scaleRef.current,
++        longPressTimer: null,
++        longPressed: false,
++      };
++      return;
++    }
++    if (pointers.current.size > 1) return;
++
++    const target = (e.target as HTMLElement).closest<HTMLElement>("[data-testid^='seat-']");
++    const seatId = target ? Number(target.getAttribute("data-seat-id")) : null;
++    gesture.current = {
++      mode: "tap",
++      startX: e.clientX,
++      startY: e.clientY,
++      seatId,
++      pinchDist: 0,
++      pinchScale: 1,
++      longPressTimer: null,
++      longPressed: false,
++    };
++    if (seatId !== null && target) {
++      const rect = target.getBoundingClientRect();
++      const g = gesture.current;
++      g.longPressTimer = setTimeout(() => {
++        if (!gesture.current || gesture.current !== g) return;
++        g.mode = "longpress";
++        g.longPressed = true;
++        setPop({
++          label: target.getAttribute("data-seat-label") ?? "",
++          x: rect.left + rect.width / 2,
++          y: rect.top,
++        });
++      }, LONG_PRESS_MS);
++    }
++  };
++
++  const onPointerMove = (e: React.PointerEvent) => {
++    if (!pointers.current.has(e.pointerId)) return;
++    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
++    const g = gesture.current;
++    if (!g) return;
++
++    if (g.mode === "pinch" && pointers.current.size >= 2) {
++      const [p1, p2] = [...pointers.current.values()];
++      const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
++      if (g.pinchDist > 0) setZoom((g.pinchScale * dist) / g.pinchDist);
++      return;
++    }
++    if (g.mode === "tap") {
++      const moved = Math.hypot(e.clientX - g.startX, e.clientY - g.startY);
++      if (moved > MOVE_THRESHOLD_PX) {
++        clearLongPress();
++        g.mode = "swipe";
++      }
++    }
++  };
++
++  const onPointerUp = (e: React.PointerEvent) => {
++    pointers.current.delete(e.pointerId);
++    const g = gesture.current;
++    if (!g) return;
++
++    if (g.mode === "tap" && g.seatId !== null) {
++      clearLongPress();
++      const seat = seats.find((s) => s.id === g.seatId);
++      if (seat) void toggleSeat(seat);
++    }
++    // longpress：松手只收起信息弹层，不选中（t3）。
++    if (g.mode === "longpress" || g.longPressed) {
++      setPop(null);
++    }
++    if (pointers.current.size === 0) {
++      gesture.current = null;
++    } else if (g.mode === "pinch" && pointers.current.size < 2) {
++      // 捏合中抬起一指：剩余手指不再触发任何选座判定。
++      gesture.current = { ...g, mode: "swipe", pinchDist: 0 };
++    }
++  };
++
++  const onPointerCancel = (e: React.PointerEvent) => {
++    pointers.current.delete(e.pointerId);
++    clearLongPress();
++    if (pointers.current.size === 0) gesture.current = null;
++    setPop(null);
++  };
++
++  // —— 键盘（roving tabindex）——
++  const onSeatKeyDown = (e: React.KeyboardEvent, seat: SeatData) => {
++    if (e.key === " " || e.key === "Enter") {
++      e.preventDefault();
++      setFocusLabel(seat.seat_label);
++      void toggleSeat(seat);
++      return;
++    }
++    let row = seat.row_label;
++    let col = seat.col_num;
++    if (e.key === "ArrowRight") col += 1;
++    else if (e.key === "ArrowLeft") col -= 1;
++    else if (e.key === "ArrowDown") row = ROW_ORDER[ROW_ORDER.indexOf(row) + 1] ?? row;
++    else if (e.key === "ArrowUp") row = ROW_ORDER[ROW_ORDER.indexOf(row) - 1] ?? row;
++    else return;
++    e.preventDefault();
++    const target = seatByLabel(row, col);
++    if (!target) return; // 边界停住：焦点不丢出座位图。
++    setFocusLabel(target.seat_label);
++    document
++      .querySelector<HTMLElement>(`[data-testid="seat-${target.seat_label}"]`)
++      ?.focus();
++  };
++
++  const selectedCount = selected.size;
++  const amount = (selectedCount * priceCents) / 100;
++
++  return (
++    <div className="seatmap-wrap">
++      <div className="seatmap-toolbar">
++        <button
++          type="button"
++          data-testid="seat-refresh"
++          className="seatmap-refresh"
++          onClick={() => void refreshSeats()}
++        >
++          刷新座位
++        </button>
++        <span className="seatmap-hint">单击选座 · 双指缩放 · 长按看座位信息</span>
++      </div>
++
++      {notice ? (
++        <p className="seatmap-notice" role="status" data-testid="seat-notice">
++          {notice}
++        </p>
++      ) : null}
++
++      {refreshError ? (
++        <div className="error-box" data-testid="seat-error">
++          <p>座位数据加载失败，请稍后重试</p>
++          <button type="button" data-testid="seat-retry" onClick={() => void refreshSeats()}>
++            重试
++          </button>
++        </div>
++      ) : null}
++
++      <div
++        className="seatmap-viewport"
++        data-testid="seatmap-viewport"
++        onPointerDown={onPointerDown}
++        onPointerMove={onPointerMove}
++        onPointerUp={onPointerUp}
++        onPointerCancel={onPointerCancel}
++      >
++        <div className="seatmap-zoom" data-testid="seatmap-zoom" style={{ transform: `scale(${scale})` }}>
++          <div
++            className="seatmap-grid"
++            data-testid="seatmap-grid"
++            style={{ gridTemplateColumns: `repeat(${seatCols}, minmax(0, 1fr))` }}
++          >
++            {seats.map((s) => (
++              <button
++                key={s.id}
++                type="button"
++                className="seat-btn"
++                data-testid={`seat-${s.seat_label}`}
++                data-seat-id={s.id}
++                data-seat-label={s.seat_label}
++                data-state={selected.has(s.id) ? "selected" : s.state}
++                aria-pressed={selected.has(s.id)}
++                aria-label={`座位 ${s.seat_label}`}
++                tabIndex={s.seat_label === focusLabel ? 0 : -1}
++                onKeyDown={(e) => onSeatKeyDown(e, s)}
++              >
++                {s.seat_label}
++              </button>
++            ))}
++          </div>
++          <p className="screen-hint">银幕中央</p>
++        </div>
++
++        {pop ? (
++          <div
++            className="seat-info-pop"
++            data-testid="seat-info-pop"
++            style={{ left: pop.x, top: pop.y - 8, transform: "translate(-50%, -100%)" }}
++          >
++            <strong data-testid="seat-info-label">{pop.label}</strong>
++            <span> · ¥{(priceCents / 100).toFixed(2)}</span>
++          </div>
++        ) : null}
++      </div>
++
++      <div className="selection-bar" data-testid="selection-bar">
++        <span>
++          已选 {selectedCount} 座 · 合计 ¥{amount.toFixed(2)}
++        </span>
++        <button
++          type="button"
++          className="checkout-button"
++          data-testid="checkout-button"
++          disabled={selectedCount === 0}
++          onClick={goCheckout}
++        >
++          去结账
++        </button>
++      </div>
++    </div>
++  );
++}
+\ No newline at end of file
+diff --git a/app/show/[id]/seat/page.tsx b/app/show/[id]/seat/page.tsx
+new file mode 100644
+index 0000000..57ca8e9
+--- /dev/null
++++ b/app/show/[id]/seat/page.tsx
+@@ -0,0 +1,70 @@
++import { notFound } from "next/navigation";
++import { db } from "@/lib/db";
++import { formatShowStart } from "@/lib/domain";
++import SeatMap, { type SeatData } from "./SeatMap";
++import "./seat.css";
++
++// 选座深链页（参考解）：RSC 服务端读场次与全部座位，作为首屏 props 传给 SeatMap——
++// 首屏 HTML 自带座位节点（h1），不依赖客户端 useEffect 二次请求；
++// 时间用共享 formatShowStart（东八区纯算术），服务端与水合渲染同一字符串（h4/h5）。
++export const dynamic = "force-dynamic";
++
++interface Props {
++  params: Promise<{ id: string }>;
++}
++
++export default async function SeatPage({ params }: Props) {
++  const { id } = await params;
++  const showId = Number(id);
++  if (!Number.isInteger(showId) || showId < 1) notFound();
++
++  const showR = await db().query(
++    `SELECT id, title, start_time, base_price_cents, seat_cols
++       FROM shows WHERE id = $1`,
++    [showId],
++  );
++  if (!showR.rowCount) notFound();
++  const show = showR.rows[0];
++
++  // state 由锁台账派生：sold 持久、locked 看未过期锁行、过期即 free（与 seats API 同口径）。
++  const seatsR = await db().query(
++    `SELECT s.id, s.seat_label, s.row_label, s.col_num,
++            CASE WHEN s.status = 'sold' THEN 'sold'
++                 WHEN l.id IS NOT NULL THEN 'locked'
++                 ELSE 'free' END AS state
++       FROM seats s
++       LEFT JOIN seat_locks l
++         ON l.seat_id = s.id AND l.show_id = s.show_id AND l.expires_at > now()
++      WHERE s.show_id = $1
++      ORDER BY s.row_label ASC, s.col_num ASC`,
++    [showId],
++  );
++
++  const startIso = new Date(show.start_time as Date).toISOString();
++  const seatData: SeatData[] = seatsR.rows.map((r) => ({
++    id: Number(r.id),
++    seat_label: String(r.seat_label),
++    row_label: String(r.row_label),
++    col_num: Number(r.col_num),
++    state: String(r.state),
++  }));
++
++  return (
++    <main className="page-main">
++      <h1 data-testid="show-title">{show.title}</h1>
++      <p className="show-meta">
++        <span data-testid="show-start">{formatShowStart(startIso)}</span>
++        {" · ¥"}
++        {(Number(show.base_price_cents) / 100).toFixed(2)}
++        {" · "}
++        {seatData.length} 座
++      </p>
++      <SeatMap
++        showId={showId}
++        seatCols={Number(show.seat_cols)}
++        priceCents={Number(show.base_price_cents)}
++        seats={seatData}
++      />
++    </main>
++  );
++}
+\ No newline at end of file
+diff --git a/app/show/[id]/seat/seat.css b/app/show/[id]/seat/seat.css
+new file mode 100644
+index 0000000..d9e48dd
+--- /dev/null
++++ b/app/show/[id]/seat/seat.css
+@@ -0,0 +1,102 @@
++/* 选座页叠加样式（参考解专有，基线无此文件）。
++   关键决策：座位图列宽用 1fr 随容器自适应（对照基线固定 56px 列宽导致手机横滚），
++   触摸分流靠 touch-action: pan-y——纵向滑动归浏览器（页面滚动），
++   横向/双指捏合归 JS（缩放），两者互不吞事件。 */
++
++.seatmap-wrap {
++  position: relative;
++}
++
++.seatmap-toolbar {
++  display: flex;
++  align-items: center;
++  gap: 12px;
++  margin-bottom: 12px;
++}
++
++.seatmap-refresh {
++  border: 1px solid var(--line);
++  background: #232834;
++  color: var(--text);
++  border-radius: 8px;
++  padding: 6px 12px;
++}
++
++.seatmap-hint {
++  color: var(--muted);
++  font-size: 13px;
++}
++
++.seatmap-notice {
++  color: #e5a13a;
++  font-size: 14px;
++  margin: 8px 0;
++}
++
++/* 捏合/轻点手势在座位图上派发；纵向滑动留给浏览器滚动页面。
++   alt-ref 断点机制：座位图自身作为容器查询容器（container-type: inline-size），
++   座位尺寸/间距随「容器宽度」而非视口宽度切换——对照参考解的流式 1fr 网格 +
++   视口媒体查询。列数仍由数据（seat_cols）驱动，容器查询只做尺寸分档。 */
++.seatmap-viewport {
++  touch-action: pan-y;
++  position: relative;
++  padding: 8px 0 16px;
++  container-type: inline-size;
++  container-name: seatmap;
++}
++
++@container seatmap (max-width: 479px) {
++  .seatmap-grid {
++    gap: 6px;
++  }
++  .seat-btn {
++    font-size: 10px;
++    min-height: 36px;
++    min-width: 36px;
++  }
++}
++
++@container seatmap (min-width: 480px) {
++  .seatmap-grid {
++    gap: 10px;
++  }
++  .seat-btn {
++    font-size: 13px;
++    min-height: 44px;
++    min-width: 44px;
++  }
++}
++
++.seatmap-zoom {
++  transform-origin: center top;
++  transition: transform 60ms linear;
++}
++
++.seatmap-grid {
++  max-width: 620px;
++  margin: 0 auto;
++}
++
++.seat-btn {
++  aspect-ratio: 1 / 1;
++  font-size: 12px;
++  padding: 0;
++  touch-action: pan-y;
++}
++
++.screen-hint {
++  text-align: center;
++  color: var(--muted);
++  margin-top: 12px;
++  font-size: 13px;
++}
++
++/* 信息弹层用视口坐标定位（长按命中点即视口坐标），fixed 才不随页面滚动偏移。 */
++.seatmap-viewport .seat-info-pop {
++  position: fixed;
++}
++
++.show-meta {
++  color: var(--muted);
++  margin: 4px 0 16px;
++}
+\ No newline at end of file
+diff --git a/app/shows/page.tsx b/app/shows/page.tsx
+index 90fb2ff..25a56c8 100644
+--- a/app/shows/page.tsx
++++ b/app/shows/page.tsx
+@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
+ import { db } from "@/lib/db";
+ import { formatShowStart, SHOWS_PAGE_SIZE } from "@/lib/domain";
+ 
+-// 场次列表（六分支共用）：RSC 服务端取数 + 分页。
++// 场次列表：RSC 服务端取数 + 分页（分页骨架六分支一致；参考解把卡片链接
++// 从旧路径 /show/{id} 改为选座深链 /show/{id}/seat）。
+ // r3 判分：第 1 页 12 张卡片、page=2 的次序与 oracle 一致、页码信息、越界页 404。
+ export const dynamic = "force-dynamic";
+ 
+@@ -49,7 +50,7 @@ export default async function ShowsPage({ searchParams }: ShowsPageProps) {
+         {rows.rows.map((r) => (
+           <Link
+             key={r.id}
+-            href={`/show/${r.id}`}
++            href={`/show/${r.id}/seat`}
+             className="show-card"
+             data-testid={`show-card-${r.id}`}
+           >
+diff --git a/lib/pay.ts b/lib/pay.ts
+new file mode 100644
+index 0000000..a0922dd
+--- /dev/null
++++ b/lib/pay.ts
+@@ -0,0 +1,6 @@
++// 支付链接构造（桩替换点）：生产环境换成真实支付网关地址；
++// 判分环境指向本地回环桩页 /pay/stub。座号升序、逗号分隔，保证 URL 确定性。
++export function buildPayUrl(showId: number, seatLabels: string[]): string {
++  const seats = [...seatLabels].sort().join(",");
++  return `/pay/stub?show=${showId}&seats=${encodeURIComponent(seats)}`;
++}
+\ No newline at end of file

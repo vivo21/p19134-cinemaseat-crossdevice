@@ -126,6 +126,13 @@ describe("触控手势", () => {
 
   test("t4 单指纵向滑动只滚动不选座、不缩放", async () => {
     const { page, cdp } = await openTouchPage();
+    // 页面可能不足一屏（无滚动空间）：注入撑高块制造滚动条件，判分后移除。
+    await page.evaluate(() => {
+      const spacer = document.createElement("div");
+      spacer.setAttribute("data-testid", "test-scroll-spacer");
+      spacer.style.height = "600px";
+      document.body.appendChild(spacer);
+    });
     const mapBox = await page.locator('[data-testid="seatmap-viewport"]').boundingBox();
     expect(mapBox).not.toBeNull();
     if (!mapBox) return;

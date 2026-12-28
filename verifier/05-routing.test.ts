@@ -1,6 +1,6 @@
 // 路由与数据 4 例（r1–r4）：深链 200、不存在场次 404、场次列表分页、接口失败显示重试。
 // 分页期望由 showsPage oracle（start_time ASC, id ASC 排序后切片）独立推出；
-// 故障路径走 lib/faults 接缝（POST /api/__faults/seats），不靠碰运气制造 503。
+// 故障路径走 lib/faults 接缝（POST /api/faults/seats），不靠碰运气制造 503。
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser } from "playwright-core";
 import {
@@ -88,8 +88,8 @@ describe("路由与数据", () => {
   });
 
   it("r4 接口失败显示重试", async () => {
-    // 故障接缝契约：POST /api/__faults/seats 切换座位数据源可用性。
-    const off = await api("POST", "/api/__faults/seats", { body: { available: false } });
+    // 故障接缝契约：POST /api/faults/seats { show_id, fail } 切换座位数据源可用性。
+    const off = await api("POST", "/api/faults/seats", { body: { show_id: SHOW_ID, fail: true } });
     expect(off.status).toBe(200);
 
     // API 层：座位接口回 503 + SEAT_SOURCE_UNAVAILABLE。
@@ -110,7 +110,7 @@ describe("路由与数据", () => {
     expect(await page.locator('[data-testid="seat-error"]').count()).toBe(1);
 
     // 恢复数据源：点重试后错误条消失。
-    const on = await api("POST", "/api/__faults/seats", { body: { available: true } });
+    const on = await api("POST", "/api/faults/seats", { body: { show_id: SHOW_ID, fail: false } });
     expect(on.status).toBe(200);
     await page.locator('[data-testid="seat-retry"]').click();
     await page.waitForSelector('[data-testid="seat-error"]', { state: "detached" });

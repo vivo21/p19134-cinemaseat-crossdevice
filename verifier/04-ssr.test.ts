@@ -54,7 +54,8 @@ describe("SSR 与水合", () => {
     const res = await page.reload();
     expect(res?.status()).toBe(200);
     await page.waitForSelector('[data-testid="seat-D-5"]');
-    const seatNodes = await page.locator('[data-testid^="seat-"]').count();
+    // 只数座位按钮（.seat-btn）：[data-testid^="seat-"] 会误匹配 seat-refresh 等控件。
+    const seatNodes = await page.locator(".seat-btn").count();
     expect(seatNodes).toBe(20);
   });
 
